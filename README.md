@@ -148,7 +148,7 @@ bash ubuntu_dev_bootstrap.sh --step STEP
 | `vm-guest-tools` | Guest tools for VMs | [Tool and package groups](#tool-and-package-groups) |
 | `hardware` | Hardware and monitoring tools | [Tool and package groups](#tool-and-package-groups) |
 | `server-security` | Server/security maintenance tools | [Tool and package groups](#tool-and-package-groups) |
-| `document-media` | PDF/image/media helper tools | [Tool and package groups](#tool-and-package-groups) |
+| `document-media` | PDF/image/media and restricted media helper tools | [Tool and package groups](#tool-and-package-groups) |
 | `texlive` | TeX Live / LaTeX stack | [TeX Live / LaTeX](#tex-live--latex) |
 | `desktop` | Desktop utilities and fonts | [Tool and package groups](#tool-and-package-groups) |
 | `grd` | GNOME Remote Desktop Remote Login | [GNOME Remote Desktop / GRD](#gnome-remote-desktop--grd) |
@@ -227,7 +227,7 @@ Apt package installs and package-candidate checks refresh apt metadata once per 
 
 ## System basics
 
-`nopasswd-root` can write a validated `/etc/sudoers.d/90-<user>-nopasswd` entry after confirmation. `foundation` installs base packages such as `ca-certificates`, `curl`, `wget`, `gnupg`, `software-properties-common`, `nano`, OpenSSH, Git, shell completion, and command-not-found support. `ubuntu-repos` checks whether Ubuntu source components already include `universe` and `multiverse`; if they are missing, it can enable them with `add-apt-repository` or Deb822 component edits, then refresh apt metadata.
+`nopasswd-root` can write a validated `/etc/sudoers.d/90-<user>-nopasswd` entry after confirmation. `foundation` installs base packages such as `ca-certificates`, `curl`, `wget`, `gnupg`, `software-properties-common`, `nano`, OpenSSH, Git, `openssl`, `bzip2`, `less`, `ncurses-term`, shell completion, and command-not-found support. `ubuntu-repos` checks whether Ubuntu source components already include `universe` and `multiverse`; if they are missing, it can enable them with `add-apt-repository` or Deb822 component edits, then refresh apt metadata.
 
 ## Home folder names
 
@@ -347,7 +347,7 @@ zsh-syntax-highlighting
 
 ## Quality-of-life CLI extras
 
-This optional group installs additional command-line tools such as shell formatters, `direnv`, `zoxide`, compression utilities, network utilities, `neovim`, `git-delta`, `plocate`, and similar helpers.
+This optional group installs additional command-line tools such as shell formatters, `direnv`, `zoxide`, compression utilities, network utilities, `nmap`, `neovim`, `git-delta`, `plocate`, `fastfetch`, and similar helpers.
 
 It also runs the TLDR pipx install helper. If TLDR cannot be installed, the rest of the extras are still processed.
 
@@ -358,7 +358,7 @@ Several single steps install focused apt package groups:
 | Step | Package group |
 |---|---|
 | `common-cli` | Build basics, Git, tmux/fzf, search, archive, process, network, and SSH tools |
-| `compiler-debug` | C/C++ build systems, clang/LLVM, gdb/lldb, valgrind, clangd, formatting, tracing helpers |
+| `compiler-debug` | C/C++ build systems, clang/LLVM, gdb/lldb, valgrind, clangd, formatting, tracing helpers, and common native library headers |
 | `languages` | Optional Rust via rustup, Go from apt, and Java JDK/Maven/Gradle |
 | `database` | SQLite, PostgreSQL client, MySQL client, and Redis tools |
 | `gcloud` | Google Cloud CLI apt repository and `gcloud init --console-only` |
@@ -367,12 +367,14 @@ Several single steps install focused apt package groups:
 | `kernel-fs` | Kernel build deps, headers, tracing, BPF, benchmark, filesystem, and FUSE tools |
 | `admin-recovery` | Partitioning, filesystem, LVM, RAID, crypto, EFI, hardware inventory, and cloud image tools |
 | `vm-guest-tools` | QEMU guest agent, open-vm-tools, cloud guest utilities |
-| `hardware` | Sensors, PCI/USB info, SMART/NVMe, power and IO monitoring tools |
+| `hardware` | Sensors, PCI/USB info, SMART/NVMe, GPU, power and IO monitoring tools |
 | `server-security` | UFW, fail2ban, unattended upgrades, chrony, nftables/iptables, OpenVPN |
-| `document-media` | PDF, image, media, WebP, terminal browser, and terminal image preview helpers |
+| `document-media` | PDF, image, media, WebP, terminal browser, terminal image preview helpers, plus `ubuntu-restricted-addons` and `ubuntu-restricted-extras` when universe/multiverse are enabled |
 | `desktop` | GNOME desktop utilities, remote desktop package, clipboard tools, and fonts |
 | `chrome` | Google Chrome stable `.deb` on amd64 |
 | `grub` | Removes only exact `quiet` and `splash` tokens from `GRUB_CMDLINE_LINUX_DEFAULT` and runs `update-grub` |
+
+For `document-media`, the restricted media packages come from multiverse and may include third-party font/license prompts. If universe/multiverse are not enabled, those restricted packages are skipped; the regular document/media helper packages still use the same installed/candidate checks as the rest of the apt groups.
 
 ## VS Code and tunnel service
 

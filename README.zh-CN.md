@@ -103,7 +103,7 @@ apt 包安装和包候选检查会在每次脚本运行中主动刷新一次 apt
 
 ## 系统基础
 
-`nopasswd-root` 会在确认后写入并校验 `/etc/sudoers.d/90-<user>-nopasswd`。`foundation` 安装基础包，例如 `ca-certificates`、`curl`、`wget`、`gnupg`、`software-properties-common`、`nano`、OpenSSH、Git、shell completion 和 command-not-found。`ubuntu-repos` 会先检查 Ubuntu source components 是否已包含 `universe` / `multiverse`；如果缺失，可通过 `add-apt-repository` 或 Deb822 component edits 启用，然后刷新 apt metadata。
+`nopasswd-root` 会在确认后写入并校验 `/etc/sudoers.d/90-<user>-nopasswd`。`foundation` 安装基础包，例如 `ca-certificates`、`curl`、`wget`、`gnupg`、`software-properties-common`、`nano`、OpenSSH、Git、`openssl`、`bzip2`、`less`、`ncurses-term`、shell completion 和 command-not-found。`ubuntu-repos` 会先检查 Ubuntu source components 是否已包含 `universe` / `multiverse`；如果缺失，可通过 `add-apt-repository` 或 Deb822 component edits 启用，然后刷新 apt metadata。
 
 ## Home 目录名
 
@@ -203,7 +203,7 @@ bash ubuntu_dev_bootstrap.sh --step texlive
 | `vm-guest-tools` | 虚拟机 guest 工具 | [VM guest tools](#vm-guest-tools) |
 | `hardware` | 硬件和监控工具 | [Hardware and monitoring tools](#hardware-and-monitoring-tools) |
 | `server-security` | server/security 维护工具 | [Server/security tools](#serversecurity-tools) |
-| `document-media` | 文档、图片、媒体辅助工具 | [核心包组](#核心包组) |
+| `document-media` | 文档、图片、媒体和 restricted 媒体辅助工具 | [核心包组](#核心包组) |
 | `texlive` | TeX Live / LaTeX | [TeX Live / LaTeX](#tex-live--latex) |
 | `desktop` | 桌面工具和字体 | [可选大型或专用组件](#可选大型或专用组件) |
 | `grd` | GNOME Remote Desktop Remote Login | [GNOME Remote Desktop / GRD](#gnome-remote-desktop--grd) |
@@ -277,15 +277,15 @@ Remote bootstrap arguments
 
 ### Foundation
 
-安装基础网络和 apt 前置包，例如 `curl`、`wget`、`gnupg`、`ca-certificates`、`software-properties-common`、`apt-transport-https`、`lsb-release`、`nano` 和 `openssh-server`。
+安装基础网络、apt 前置包和远程终端常用工具，例如 `curl`、`wget`、`gnupg`、`ca-certificates`、`software-properties-common`、`apt-transport-https`、`lsb-release`、`nano`、`openssh-server`、`openssl`、`bzip2`、`less` 和 `ncurses-term`。
 
 ### Common CLI/dev utilities
 
-包括 `build-essential`、`git`、`git-lfs`、`vim`、`tmux`、`screen`、`htop`、`btop`、`tree`、`ncdu`、`zip`、`unzip`、`7zip`、`rsync`、`jq`、`ripgrep`、`fd-find`、`fzf`、`bat`、`eza`、`lsof`、`strace`、`ltrace`、`bind9-dnsutils`、`traceroute`、`nmap` 以及 SSH client/server 工具。
+包括 `build-essential`、`git`、`git-lfs`、`vim`、`tmux`、`screen`、`htop`、`btop`、`tree`、`ncdu`、`zip`、`unzip`、`7zip`、`rsync`、`jq`、`ripgrep`、`fd-find`、`fzf`、`bat`、`eza`、`lsof`、`strace`、`bind9-dnsutils`、`traceroute` 以及 SSH client/server 工具。
 
 ### Compiler/debug/LSP toolchain
 
-包括 `cmake`、`ninja-build`、`meson`、`pkg-config`、`gdb`、`valgrind`、`clang`、`lldb`、`llvm`、`clang-format`、`clang-tidy`、`clangd`、`bear`、`ccache`、`linux-tools-common` 和 `linux-tools-generic`。
+包括 `cmake`、`ninja-build`、`meson`、`pkg-config`、`gdb`、`valgrind`、`clang`、`lldb`、`llvm`、`clang-format`、`clang-tidy`、`clangd`、`ltrace`、`bear`、`ccache`、`linux-tools-common`、`linux-tools-generic`，以及常见 native library headers，例如 `libssl-dev`、`zlib1g-dev`、`libffi-dev`、`libreadline-dev`、`libsqlite3-dev`、`liblzma-dev` 和 `libzstd-dev`。
 
 ### Python 和 pipx
 
@@ -297,7 +297,7 @@ TLDR 等基于 pipx 的工具依赖 Python/pipx。缺少 pipx 时，TLDR 会自�
 
 这个可选组会安装额外 CLI 工具，然后在 pipx 可用时通过 pipx 安装 TLDR。缺少 pipx 时，只跳过 TLDR，其余工具继续处理。
 
-这个组包括 `man-db`、`manpages`、`shellcheck`、`shfmt`、`direnv`、`zoxide`、`moreutils`、`parallel`、`hyperfine`、压缩工具、`tcpdump`、`mtr-tiny`、`whois`、`iperf3`、`wireguard-tools`、`universal-ctags`、`cscope`、`neovim`、`git-delta` 和 `plocate` 等。
+这个组包括 `man-db`、`manpages`、`shellcheck`、`shfmt`、`direnv`、`zoxide`、`moreutils`、`parallel`、`hyperfine`、压缩工具、`tcpdump`、`nmap`、`mtr-tiny`、`whois`、`iperf3`、`wireguard-tools`、`universal-ctags`、`cscope`、`neovim`、`git-delta`、`plocate` 和 `fastfetch` 等。
 
 TLDR 安装命令：
 
@@ -310,6 +310,10 @@ pipx install tldr
 ```bash
 tldr --update
 ```
+
+### Document/media helper tools
+
+安装 PDF、图片、媒体、WebP、终端浏览器和终端图片预览相关工具。`ubuntu-restricted-addons` 和 `ubuntu-restricted-extras` come from multiverse and may include third-party font/license prompts。如果 universe/multiverse 未启用，会跳过这两个 restricted 包；其余 document/media 包仍按统一的已安装/候选检测处理。
 
 ### Node.js
 
@@ -470,7 +474,7 @@ VM guest tools 和宿主机虚拟化工具分开。它只适合虚拟机内部�
 
 ### Hardware and monitoring tools
 
-安装 `lm-sensors`、`pciutils`、`usbutils`、`smartmontools`、`nvme-cli`、`hdparm`、`fio`、`iotop`、`iftop`、`powertop` 等工具。可运行：
+安装 `lm-sensors`、`pciutils`、`usbutils`、`smartmontools`、`nvme-cli`、`hdparm`、`fio`、`iotop`、`iftop`、`powertop` 等工具。若 multiverse 已启用，也会安装 GPU 监控工具 `nvtop`。可运行：
 
 ```bash
 sudo sensors-detect --auto

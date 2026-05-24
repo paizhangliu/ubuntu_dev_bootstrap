@@ -32,6 +32,7 @@ SSH_HELPER_PUBKEY=""
 SSH_HELPER_REMOTE_PATH="/tmp/ubuntu_dev_bootstrap.sh"
 SSH_HELPER_REMOTE_ARGS=""
 SSH_HELPER_INSTALL_KEY=""
+DOCUMENT_MEDIA_RESTRICTED_NOTICE_SHOWN=0
 declare -a POST_INSTALL_NOTES=()
 declare -a TMP_FILES=()
 
@@ -435,9 +436,9 @@ EOF_HELPER
       do_install_key=0
     fi
   elif [[ "$do_install_key" -eq 1 ]]; then
-    log "SSH remote-run mode public-key install: enabled by option/environment."
+    log "SSH remote-run mode public-key install: enabled by environment setting."
   else
-    log "SSH remote-run mode public-key install: disabled by option/environment."
+    log "SSH remote-run mode public-key install: disabled by environment setting."
   fi
 
   if [[ "$do_install_key" -eq 1 ]]; then
@@ -445,7 +446,7 @@ EOF_HELPER
       SSH_HELPER_PUBKEY="$(helper_default_pubkey || true)"
     fi
     if [[ -z "$SSH_HELPER_PUBKEY" ]]; then
-      helper_generate_ssh_key_if_requested || die "No public key selected; cannot install a key. Re-run with --ssh-pubkey FILE or choose not to install a key."
+      helper_generate_ssh_key_if_requested || die "No public key selected; cannot install a key. Choose not to install a key, or create ~/.ssh/id_ed25519.pub before rerunning --ssh."
     else
       helper_prompt_read SSH_HELPER_PUBKEY "Local public key to install [${SSH_HELPER_PUBKEY}]: " "$SSH_HELPER_PUBKEY"
     fi
@@ -1878,22 +1879,43 @@ status_check_apt_package_groups() {
     log "dpkg-query or apt-cache is unavailable; skipping package group checks."
     return
   fi
+  local document_media_packages=()
+  local hardware_packages=()
+  mapfile -t document_media_packages < <(document_media_base_apt_packages)
+  if ubuntu_universe_multiverse_enabled; then
+    local document_media_restricted_packages=()
+    mapfile -t document_media_restricted_packages < <(document_media_restricted_apt_packages)
+    document_media_packages+=("${document_media_restricted_packages[@]}")
+  else
+    log "document-media: restricted media packages skipped because universe/multiverse are not enabled."
+  fi
+  mapfile -t hardware_packages < <(hardware_base_apt_packages)
+  if ubuntu_multiverse_enabled; then
+    local hardware_multiverse_packages=()
+    mapfile -t hardware_multiverse_packages < <(hardware_multiverse_apt_packages)
+    hardware_packages+=("${hardware_multiverse_packages[@]}")
+  else
+    log "hardware: nvtop skipped because multiverse is not enabled."
+  fi
 
   status_report_apt_group "foundation" \
     ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
     software-properties-common nano openssh-client openssh-server git \
-    bash-completion command-not-found
+    bash-completion command-not-found openssl bzip2 less ncurses-term
 
   status_report_apt_group "common-cli" \
     build-essential git git-lfs vim tmux screen htop btop tree ncdu \
     unzip zip 7zip unrar xz-utils rsync jq ripgrep fd-find \
-    fzf bat eza lsof strace ltrace file dos2unix psmisc time net-tools \
-    iproute2 bind9-dnsutils traceroute iputils-tracepath nmap openssh-server
+    fzf bat eza lsof strace file dos2unix psmisc time net-tools \
+    iproute2 bind9-dnsutils traceroute iputils-tracepath openssh-server
 
   status_report_apt_group "compiler-debug" \
     cmake ninja-build meson pkg-config gdb valgrind clang lldb llvm clangd \
-    clang-format clang-tidy bear ccache perf-tools-unstable \
-    linux-tools-common linux-tools-generic "linux-tools-$(uname -r)"
+    clang-format clang-tidy ltrace bear ccache \
+    linux-tools-common linux-tools-generic "linux-tools-$(uname -r)" \
+    libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev \
+    liblzma-dev libffi-dev libncurses-dev libyaml-dev libpcre2-dev \
+    libgdbm-dev uuid-dev libzstd-dev
 
   status_report_apt_group "python" \
     python3 python3-full python3-pip python3-venv python3-dev \
@@ -1902,8 +1924,8 @@ status_check_apt_package_groups() {
   status_report_apt_group "quality-cli" \
     man-db manpages manpages-dev shellcheck shfmt direnv zoxide moreutils \
     parallel hyperfine zstd lz4 pigz pbzip2 rename netcat-openbsd socat \
-    tcpdump mtr-tiny whois iperf3 wireguard-tools universal-ctags cscope \
-    neovim git-delta plocate
+    tcpdump nmap mtr-tiny whois iperf3 wireguard-tools universal-ctags cscope \
+    neovim git-delta plocate fastfetch
 
   status_report_apt_group "database" \
     sqlite3 libsqlite3-dev postgresql-client mysql-client redis-tools
@@ -1919,9 +1941,9 @@ status_check_apt_package_groups() {
 
   status_report_apt_group "kernel-fs" \
     flex bison libssl-dev libelf-dev libncurses-dev dwarves pahole bc cpio \
-    kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat blktrace \
-    trace-cmd bpftrace bpfcc-tools stress-ng numactl xfsprogs btrfs-progs \
-    zfsutils-linux fuse3 libfuse3-dev
+    kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat \
+    perf-tools-unstable blktrace trace-cmd bpftrace bpfcc-tools stress-ng \
+    numactl xfsprogs btrfs-progs zfsutils-linux fuse3 libfuse3-dev
 
   status_report_apt_group "admin-recovery" \
     parted gdisk fdisk dosfstools ntfs-3g exfatprogs lvm2 mdadm \
@@ -1931,15 +1953,14 @@ status_check_apt_package_groups() {
     qemu-guest-agent open-vm-tools cloud-guest-utils
 
   status_report_apt_group "hardware" \
-    lm-sensors pciutils usbutils lshw dmidecode ethtool smartmontools \
-    nvme-cli hdparm fio iotop iftop powertop
+    "${hardware_packages[@]}"
 
   status_report_apt_group "server-security" \
     ufw fail2ban unattended-upgrades needrestart apt-listchanges chrony \
     nftables iptables openvpn
 
   status_report_apt_group "document-media" \
-    poppler-utils imagemagick ffmpeg webp w3m chafa
+    "${document_media_packages[@]}"
 
   status_report_apt_group "texlive" \
     texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
@@ -2584,6 +2605,62 @@ run_apt_step_if_needed() {
   fi
 }
 
+run_hardware_step_if_needed() {
+  local label="hardware/monitoring tools"
+  local packages=()
+  mapfile -t packages < <(hardware_base_apt_packages)
+
+  SECTION_PREFACE_LABEL=""
+  section "$label"
+  if ubuntu_multiverse_enabled; then
+    local multiverse_packages=()
+    mapfile -t multiverse_packages < <(hardware_multiverse_apt_packages)
+    packages+=("${multiverse_packages[@]}")
+  else
+    log "Skipping nvtop because Ubuntu multiverse is not enabled."
+  fi
+
+  if apt_step_no_install_needed "$label" "${packages[@]}"; then
+    return 0
+  fi
+
+  if ask_yn "Install hardware and monitoring tools?" "N"; then
+    SECTION_PREFACE_LABEL="$label"
+    install_hardware_tools
+  fi
+}
+
+run_document_media_step_if_needed() {
+  local label="document/media helper tools"
+  local packages=()
+  local restricted_enabled=0
+  mapfile -t packages < <(document_media_base_apt_packages)
+
+  SECTION_PREFACE_LABEL=""
+  section "$label"
+  if ubuntu_universe_multiverse_enabled; then
+    restricted_enabled=1
+    local restricted_packages=()
+    mapfile -t restricted_packages < <(document_media_restricted_apt_packages)
+    packages+=("${restricted_packages[@]}")
+  else
+    log "Skipping Ubuntu restricted media packages because universe/multiverse are not enabled."
+  fi
+
+  if apt_step_no_install_needed "$label" "${packages[@]}"; then
+    return 0
+  fi
+
+  if [[ "$restricted_enabled" -eq 1 ]]; then
+    warn_document_media_restricted_packages
+  fi
+
+  if ask_yn "Install document/media helper tools?" "N"; then
+    SECTION_PREFACE_LABEL="$label"
+    install_document_media_tools
+  fi
+}
+
 print_apt_install_failure_hint() {
   local pkgs=("$@")
   warn "Required apt package installation failed: $(join_words "${pkgs[@]}")"
@@ -2901,7 +2978,7 @@ install_foundation() {
   apt_install_required \
     ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
     software-properties-common nano openssh-client openssh-server git \
-    bash-completion command-not-found
+    bash-completion command-not-found openssl bzip2 less ncurses-term
 
   if has_systemd; then
     sudo systemctl enable --now ssh >/dev/null 2>&1 || true
@@ -2919,7 +2996,7 @@ ubuntu_source_file_looks_like_ubuntu_archive() {
   [[ "$base" == "ubuntu.sources" ]] && return 0
 
   # For non-standard filenames, only touch obvious Ubuntu archive mirror files.
-  sudo awk '
+  awk '
     BEGIN { found=0 }
     /^[[:space:]]*URIs:[[:space:]]/ {
       if ($0 ~ /(archive[.]ubuntu[.]com|security[.]ubuntu[.]com|ports[.]ubuntu[.]com|cn[.]archive[.]ubuntu[.]com|mirrors[.][^[:space:]]+[/]ubuntu|mirrors[.][^[:space:]]+[/]ubuntu-ports)/) found=1
@@ -2933,7 +3010,7 @@ ubuntu_enabled_components() {
 
   for file in /etc/apt/sources.list.d/*.sources; do
     [[ -e "$file" ]] || continue
-    sudo awk '
+    awk '
       function finish_stanza() {
         if (enabled && ubuntu_uri) {
           if (components ~ /(^|[[:space:]])universe([[:space:]]|$)/) print "universe"
@@ -2967,7 +3044,7 @@ ubuntu_enabled_components() {
 
   for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
     [[ -e "$file" ]] || continue
-    sudo awk '
+    awk '
       BEGIN {
         uri_re="(archive[.]ubuntu[.]com|security[.]ubuntu[.]com|ports[.]ubuntu[.]com|cn[.]archive[.]ubuntu[.]com|mirrors[.][^[:space:]]+[/]ubuntu|mirrors[.][^[:space:]]+[/]ubuntu-ports|ubuntu[.]osuosl[.]org)"
       }
@@ -2981,9 +3058,45 @@ ubuntu_enabled_components() {
 }
 
 ubuntu_universe_multiverse_enabled() {
+  ubuntu_source_components_include universe multiverse
+}
+
+ubuntu_multiverse_enabled() {
+  ubuntu_source_components_include multiverse
+}
+
+ubuntu_source_components_include() {
   local components=""
+  local component
   components="$(ubuntu_enabled_components | sort -u | tr '\n' ' ')"
-  [[ " $components " == *" universe "* && " $components " == *" multiverse "* ]]
+  for component in "$@"; do
+    [[ " $components " == *" $component "* ]] || return 1
+  done
+}
+
+hardware_base_apt_packages() {
+  printf '%s\n' lm-sensors pciutils usbutils lshw dmidecode ethtool smartmontools \
+    nvme-cli hdparm fio iotop iftop powertop
+}
+
+hardware_multiverse_apt_packages() {
+  printf '%s\n' nvtop
+}
+
+document_media_base_apt_packages() {
+  printf '%s\n' poppler-utils imagemagick ffmpeg webp w3m chafa
+}
+
+document_media_restricted_apt_packages() {
+  printf '%s\n' ubuntu-restricted-addons ubuntu-restricted-extras
+}
+
+warn_document_media_restricted_packages() {
+  if [[ "$DOCUMENT_MEDIA_RESTRICTED_NOTICE_SHOWN" -eq 1 ]]; then
+    return
+  fi
+  warn "Ubuntu restricted media packages come from multiverse and may include third-party font/license prompts."
+  DOCUMENT_MEDIA_RESTRICTED_NOTICE_SHOWN=1
 }
 
 ensure_deb822_ubuntu_components() {
@@ -3430,7 +3543,7 @@ install_common_cli() {
     bat \
     eza \
     lsof \
-    strace ltrace \
+    strace \
     file \
     dos2unix \
     psmisc time \
@@ -3438,7 +3551,6 @@ install_common_cli() {
     iproute2 \
     bind9-dnsutils \
     traceroute iputils-tracepath \
-    nmap \
     openssh-server
   append_shell_basics
 }
@@ -3450,12 +3562,25 @@ install_compiler_debug() {
     gdb valgrind \
     clang lldb llvm clangd \
     clang-format clang-tidy \
+    ltrace \
     bear \
     ccache \
-    perf-tools-unstable \
     linux-tools-common \
     linux-tools-generic \
-    "linux-tools-$(uname -r)"
+    "linux-tools-$(uname -r)" \
+    libssl-dev \
+    zlib1g-dev \
+    libbz2-dev \
+    libreadline-dev \
+    libsqlite3-dev \
+    liblzma-dev \
+    libffi-dev \
+    libncurses-dev \
+    libyaml-dev \
+    libpcre2-dev \
+    libgdbm-dev \
+    uuid-dev \
+    libzstd-dev
 }
 
 install_kernel_fs_tools() {
@@ -3472,7 +3597,7 @@ install_kernel_fs_tools() {
     kmod \
     initramfs-tools \
     "linux-headers-$(uname -r)" \
-    fio sysstat blktrace trace-cmd \
+    fio sysstat perf-tools-unstable blktrace trace-cmd \
     bpftrace bpfcc-tools stress-ng numactl \
     xfsprogs btrfs-progs zfsutils-linux \
     fuse3 libfuse3-dev
@@ -3502,8 +3627,17 @@ install_vm_guest_tools() {
 
 install_document_media_tools() {
   section "document/media helper tools"
-  apt_install \
-    poppler-utils imagemagick ffmpeg webp w3m chafa
+  local base_packages=()
+  mapfile -t base_packages < <(document_media_base_apt_packages)
+
+  apt_install "${base_packages[@]}"
+
+  if ubuntu_universe_multiverse_enabled; then
+    warn_document_media_restricted_packages
+    apt_install ubuntu-restricted-addons ubuntu-restricted-extras
+  else
+    log "Skipping Ubuntu restricted media packages because universe/multiverse are not enabled."
+  fi
 }
 
 install_python_stack() {
@@ -3626,8 +3760,8 @@ install_quality_of_life_cli() {
     shellcheck shfmt direnv zoxide \
     moreutils parallel hyperfine \
     zstd lz4 pigz pbzip2 rename \
-    netcat-openbsd socat tcpdump mtr-tiny whois iperf3 wireguard-tools \
-    universal-ctags cscope neovim git-delta plocate
+    netcat-openbsd socat tcpdump nmap mtr-tiny whois iperf3 wireguard-tools \
+    universal-ctags cscope neovim git-delta plocate fastfetch
 
   append_shell_basics
 
@@ -4179,18 +4313,16 @@ install_virtualization_stack() {
 
 install_hardware_tools() {
   section "hardware/monitoring tools"
-  apt_install \
-    lm-sensors \
-    pciutils \
-    usbutils \
-    lshw dmidecode ethtool \
-    smartmontools \
-    nvme-cli \
-    hdparm \
-    fio \
-    iotop \
-    iftop \
-    powertop
+  local base_packages=()
+  mapfile -t base_packages < <(hardware_base_apt_packages)
+
+  apt_install "${base_packages[@]}"
+
+  if ubuntu_multiverse_enabled; then
+    apt_install nvtop
+  else
+    log "Skipping nvtop because Ubuntu multiverse is not enabled."
+  fi
 
   if command -v sensors-detect >/dev/null 2>&1; then
     if ask_yn "Run 'sudo sensors-detect --auto' now?" "Y"; then
@@ -5382,7 +5514,7 @@ main() {
   run_required_apt_step_if_needed "foundation packages" install_foundation \
     ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
     software-properties-common nano openssh-client openssh-server git \
-    bash-completion command-not-found
+    bash-completion command-not-found openssl bzip2 less ncurses-term
 
   maybe_enable_ubuntu_repos
 
@@ -5406,13 +5538,16 @@ main() {
   run_apt_step_if_needed "common CLI/dev utilities" "Install common CLI/dev utilities? Provides git, build-essential, tmux/fzf, search, archive, and network tools." "Y" install_common_cli \
     build-essential git git-lfs vim tmux screen htop btop tree ncdu \
     unzip zip 7zip unrar xz-utils rsync jq ripgrep fd-find \
-    fzf bat eza lsof strace ltrace file dos2unix psmisc time net-tools \
-    iproute2 bind9-dnsutils traceroute iputils-tracepath nmap openssh-server
+    fzf bat eza lsof strace file dos2unix psmisc time net-tools \
+    iproute2 bind9-dnsutils traceroute iputils-tracepath openssh-server
 
   run_apt_step_if_needed "compiler/debug/LSP toolchain" "Install compiler/debug/LSP toolchain? Core dependency for native builds, debugging, and many editor integrations." "Y" install_compiler_debug \
     cmake ninja-build meson pkg-config gdb valgrind clang lldb llvm clangd \
-    clang-format clang-tidy bear ccache perf-tools-unstable \
-    linux-tools-common linux-tools-generic "linux-tools-$(uname -r)"
+    clang-format clang-tidy ltrace bear ccache \
+    linux-tools-common linux-tools-generic "linux-tools-$(uname -r)" \
+    libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev \
+    liblzma-dev libffi-dev libncurses-dev libyaml-dev libpcre2-dev \
+    libgdbm-dev uuid-dev libzstd-dev
 
   if python_pipx_tools_ready && apt_step_no_install_needed "Python stack" \
       python3 python3-full python3-pip python3-venv python3-dev \
@@ -5449,8 +5584,8 @@ main() {
   if quality_cli_extras_ready && apt_step_no_install_needed "quality-of-life CLI extras" \
       man-db manpages manpages-dev shellcheck shfmt direnv zoxide moreutils \
       parallel hyperfine zstd lz4 pigz pbzip2 rename netcat-openbsd socat \
-      tcpdump mtr-tiny whois iperf3 wireguard-tools universal-ctags cscope \
-      neovim git-delta plocate; then
+      tcpdump nmap mtr-tiny whois iperf3 wireguard-tools universal-ctags cscope \
+      neovim git-delta plocate fastfetch; then
     log "Quality-of-life CLI extras and TLDR already appear ready; skipping quality-cli step."
   elif ask_step_yn "quality-of-life CLI extras" "Install quality-of-life CLI extras? Includes TLDR via pipx if the Python/pipx stack is ready." "N"; then
     install_quality_of_life_cli
@@ -5567,9 +5702,9 @@ main() {
 
   run_apt_step_if_needed "kernel/filesystem/benchmark tools" "Install kernel/filesystem/benchmark extras? Depends on compiler/debug basics for many workflows." "N" install_kernel_fs_tools \
     flex bison libssl-dev libelf-dev libncurses-dev dwarves pahole bc cpio \
-    kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat blktrace \
-    trace-cmd bpftrace bpfcc-tools stress-ng numactl xfsprogs btrfs-progs \
-    zfsutils-linux fuse3 libfuse3-dev
+    kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat \
+    perf-tools-unstable blktrace trace-cmd bpftrace bpfcc-tools stress-ng \
+    numactl xfsprogs btrfs-progs zfsutils-linux fuse3 libfuse3-dev
 
   run_apt_step_if_needed "disk/admin/recovery tools" "Install disk/admin/recovery tools?" "N" install_admin_recovery_tools \
     parted gdisk fdisk dosfstools ntfs-3g exfatprogs lvm2 mdadm \
@@ -5578,16 +5713,13 @@ main() {
   run_apt_step_if_needed "VM guest tools" "Install VM guest tools? Only needed inside virtual machines." "N" install_vm_guest_tools \
     qemu-guest-agent open-vm-tools cloud-guest-utils
 
-  run_apt_step_if_needed "hardware/monitoring tools" "Install hardware and monitoring tools?" "N" install_hardware_tools \
-    lm-sensors pciutils usbutils lshw dmidecode ethtool smartmontools \
-    nvme-cli hdparm fio iotop iftop powertop
+  run_hardware_step_if_needed
 
   run_apt_step_if_needed "server/security maintenance tools" "Install server/security maintenance tools?" "N" install_server_security_tools \
     ufw fail2ban unattended-upgrades needrestart apt-listchanges chrony \
     nftables iptables openvpn
 
-  run_apt_step_if_needed "document/media helper tools" "Install document/media helper tools?" "N" install_document_media_tools \
-    poppler-utils imagemagick ffmpeg webp w3m chafa
+  run_document_media_step_if_needed
 
   run_apt_step_if_needed "TeX Live / LaTeX toolchain" "Install TeX Live / LaTeX stack? Large download; useful for papers, PDFs, and technical documents." "N" install_texlive_stack \
     texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
