@@ -83,6 +83,9 @@ Options:
   --list-steps    print supported step names and exit
   --help          print this help and exit
 
+Supported target releases:
+  Ubuntu 22.04, 24.04, and 26.04 only. Other releases refuse to run.
+
 Environment:
   CODEX_ACCESS_TOKEN or OPENAI_API_KEY can be used for Codex CLI auth prompts
   CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or cloud-provider
@@ -179,6 +182,56 @@ fi
 log()  { printf '\033[1;32m[+]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
+
+ubuntu_os_release_value() {
+  local key="$1"
+  local value=""
+  if [[ -r /etc/os-release ]]; then
+    value="$(awk -F= -v key="$key" '$1 == key { gsub(/^"|"$/, "", $2); print $2; exit }' /etc/os-release)"
+  fi
+  printf '%s' "$value"
+}
+
+ubuntu_version_id() {
+  ubuntu_os_release_value VERSION_ID
+}
+
+ubuntu_pretty_name() {
+  local pretty=""
+  pretty="$(ubuntu_os_release_value PRETTY_NAME)"
+  printf '%s' "${pretty:-unknown}"
+}
+
+ubuntu_release_is() {
+  [[ "$(ubuntu_version_id)" == "$1" ]]
+}
+
+ubuntu_release_at_least() {
+  local version=""
+  version="$(ubuntu_version_id)"
+  [[ -n "$version" ]] || return 1
+  dpkg --compare-versions "$version" ge "$1"
+}
+
+assert_supported_ubuntu_release() {
+  local id version pretty
+  id="$(ubuntu_os_release_value ID)"
+  version="$(ubuntu_version_id)"
+  pretty="$(ubuntu_pretty_name)"
+
+  if [[ "$id" != "ubuntu" ]]; then
+    die "Unsupported OS: ${pretty}. This script only supports Ubuntu 22.04, 24.04, and 26.04."
+  fi
+
+  case "$version" in
+    22.04|24.04|26.04)
+      log "Supported Ubuntu release detected: ${pretty}."
+      ;;
+    *)
+      die "Unsupported Ubuntu release: ${pretty} (VERSION_ID=${version:-unknown}). Supported releases: Ubuntu 22.04, 24.04, and 26.04."
+      ;;
+  esac
+}
 SECTION_PREFACE_LABEL=""
 section() {
   local label="$*"
@@ -487,6 +540,8 @@ if [[ "$SSH_HELPER_MODE" -eq 1 ]]; then
   run_ssh_remote_helper
   exit 0
 fi
+
+assert_supported_ubuntu_release
 
 if [[ "${EUID}" -eq 0 ]]; then
   die "Do not run this script with sudo/root. Run it as your normal user; it will call sudo when needed."
@@ -977,8 +1032,14 @@ grd_installed() {
   cmd_exists grdctl || pkg_installed gnome-remote-desktop
 }
 
+grd_system_mode_supported() {
+  cmd_exists grdctl || return 1
+  try_timeout 5 grdctl --help 2>&1 | grep -q -- '--system'
+}
+
 grd_system_status() {
   cmd_exists grdctl || return 1
+  grd_system_mode_supported || return 1
   try_timeout 6 sudo -n grdctl --system status 2>/dev/null || true
 }
 
@@ -1075,7 +1136,7 @@ docker_step_ready() {
 }
 
 grd_ready() {
-  gnome_desktop_present && grd_installed && grd_service_active && grd_rdp_enabled && grd_rdp_port_listening
+  gnome_desktop_present && grd_installed && grd_system_mode_supported && grd_service_active && grd_rdp_enabled && grd_rdp_port_listening
 }
 
 
@@ -1879,8 +1940,18 @@ status_check_apt_package_groups() {
     log "dpkg-query or apt-cache is unavailable; skipping package group checks."
     return
   fi
+  local foundation_packages=()
+  local common_cli_packages=()
+  local compiler_debug_packages=()
+  local quality_cli_packages=()
+  local kernel_fs_packages=()
   local document_media_packages=()
   local hardware_packages=()
+  mapfile -t foundation_packages < <(foundation_apt_packages)
+  mapfile -t common_cli_packages < <(common_cli_apt_packages)
+  mapfile -t compiler_debug_packages < <(compiler_debug_apt_packages)
+  mapfile -t quality_cli_packages < <(quality_cli_apt_packages)
+  mapfile -t kernel_fs_packages < <(kernel_fs_apt_packages)
   mapfile -t document_media_packages < <(document_media_base_apt_packages)
   if ubuntu_universe_multiverse_enabled; then
     local document_media_restricted_packages=()
@@ -1899,33 +1970,20 @@ status_check_apt_package_groups() {
   fi
 
   status_report_apt_group "foundation" \
-    ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
-    software-properties-common nano openssh-client openssh-server git \
-    bash-completion command-not-found openssl bzip2 less ncurses-term
+    "${foundation_packages[@]}"
 
   status_report_apt_group "common-cli" \
-    build-essential git git-lfs vim tmux screen htop btop tree ncdu \
-    unzip zip 7zip unrar xz-utils rsync jq ripgrep fd-find \
-    fzf bat eza lsof strace file dos2unix psmisc time net-tools \
-    iproute2 bind9-dnsutils traceroute iputils-tracepath openssh-server
+    "${common_cli_packages[@]}"
 
   status_report_apt_group "compiler-debug" \
-    cmake ninja-build meson pkg-config gdb valgrind clang lldb llvm clangd \
-    clang-format clang-tidy ltrace bear ccache \
-    linux-tools-common linux-tools-generic "linux-tools-$(uname -r)" \
-    libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev \
-    liblzma-dev libffi-dev libncurses-dev libyaml-dev libpcre2-dev \
-    libgdbm-dev uuid-dev libzstd-dev
+    "${compiler_debug_packages[@]}"
 
   status_report_apt_group "python" \
     python3 python3-full python3-pip python3-venv python3-dev \
     python3-setuptools python3-wheel python-is-python3 pipx
 
   status_report_apt_group "quality-cli" \
-    man-db manpages manpages-dev shellcheck shfmt direnv zoxide moreutils \
-    parallel hyperfine zstd lz4 pigz pbzip2 rename netcat-openbsd socat \
-    tcpdump nmap mtr-tiny whois iperf3 wireguard-tools universal-ctags cscope \
-    neovim git-delta plocate fastfetch
+    "${quality_cli_packages[@]}"
 
   status_report_apt_group "database" \
     sqlite3 libsqlite3-dev postgresql-client mysql-client redis-tools
@@ -1940,10 +1998,7 @@ status_check_apt_package_groups() {
     dpkg-dev debhelper devscripts fakeroot lintian equivs
 
   status_report_apt_group "kernel-fs" \
-    flex bison libssl-dev libelf-dev libncurses-dev dwarves pahole bc cpio \
-    kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat \
-    perf-tools-unstable blktrace trace-cmd bpftrace bpfcc-tools stress-ng \
-    numactl xfsprogs btrfs-progs zfsutils-linux fuse3 libfuse3-dev
+    "${kernel_fs_packages[@]}"
 
   status_report_apt_group "admin-recovery" \
     parted gdisk fdisk dosfstools ntfs-3g exfatprogs lvm2 mdadm \
@@ -2236,12 +2291,22 @@ verify_grd_rdp_port_listening() {
 
 status_check_grd() {
   section "status: GNOME Remote Desktop"
+  if ! ubuntu_release_at_least 24.04; then
+    log "System GNOME Remote Desktop Remote Login requires grdctl --system, which is not available on Ubuntu 22.04; skipping system GRD checks."
+    return
+  fi
+
   if ! grd_installed; then
     log "GNOME Remote Desktop / grdctl is not installed; skipping GRD checks."
     return
   fi
 
   log "GNOME Remote Desktop / grdctl detected."
+  if ! grd_system_mode_supported; then
+    warn "Installed grdctl does not support --system; skipping system GRD Remote Login checks."
+    return
+  fi
+
   if gnome_desktop_present; then
     log "GNOME desktop environment detected."
   else
@@ -2975,10 +3040,10 @@ configure_nopasswd_root() {
 
 install_foundation() {
   section "foundation packages"
-  apt_install_required \
-    ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
-    software-properties-common nano openssh-client openssh-server git \
-    bash-completion command-not-found openssl bzip2 less ncurses-term
+  local packages=()
+  mapfile -t packages < <(foundation_apt_packages)
+
+  apt_install_required "${packages[@]}"
 
   if has_systemd; then
     sudo systemctl enable --now ssh >/dev/null 2>&1 || true
@@ -3072,6 +3137,64 @@ ubuntu_source_components_include() {
   for component in "$@"; do
     [[ " $components " == *" $component "* ]] || return 1
   done
+}
+
+foundation_apt_packages() {
+  printf '%s\n' ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
+    software-properties-common nano openssh-client openssh-server git \
+    bash-completion command-not-found openssl bzip2 less ncurses-term
+}
+
+common_cli_apt_packages() {
+  local packages=(
+    build-essential git git-lfs vim tmux screen htop btop tree ncdu
+    unzip zip 7zip unrar xz-utils rsync jq ripgrep fd-find fzf bat
+    lsof strace file dos2unix psmisc time net-tools iproute2
+    bind9-dnsutils traceroute iputils-tracepath openssh-server
+  )
+
+  if ubuntu_release_is 22.04; then
+    packages+=(exa)
+  else
+    packages+=(eza)
+  fi
+
+  printf '%s\n' "${packages[@]}"
+}
+
+compiler_debug_apt_packages() {
+  printf '%s\n' cmake ninja-build meson pkg-config gdb valgrind clang lldb llvm \
+    clangd clang-format clang-tidy ltrace bear ccache linux-tools-common \
+    linux-tools-generic "linux-tools-$(uname -r)" libssl-dev zlib1g-dev \
+    libbz2-dev libreadline-dev libsqlite3-dev liblzma-dev libffi-dev \
+    libncurses-dev libyaml-dev libpcre2-dev libgdbm-dev uuid-dev libzstd-dev
+}
+
+quality_cli_apt_packages() {
+  local packages=(
+    man-db manpages manpages-dev shellcheck shfmt direnv zoxide moreutils
+    parallel hyperfine zstd lz4 pigz pbzip2 rename netcat-openbsd socat
+    tcpdump nmap mtr-tiny whois iperf3 wireguard-tools universal-ctags
+    cscope neovim plocate
+  )
+
+  if ! ubuntu_release_is 22.04; then
+    packages+=(git-delta)
+  fi
+  if ubuntu_release_is 26.04; then
+    packages+=(fastfetch)
+  else
+    packages+=(neofetch)
+  fi
+
+  printf '%s\n' "${packages[@]}"
+}
+
+kernel_fs_apt_packages() {
+  printf '%s\n' flex bison libssl-dev libelf-dev libncurses-dev dwarves pahole \
+    bc cpio kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat \
+    perf-tools-unstable blktrace trace-cmd bpftrace bpfcc-tools stress-ng \
+    numactl xfsprogs btrfs-progs zfsutils-linux fuse3 libfuse3-dev
 }
 
 hardware_base_apt_packages() {
@@ -3528,79 +3651,27 @@ install_omz_and_shell() {
 
 install_common_cli() {
   section "common CLI/dev utilities"
-  apt_install \
-    build-essential \
-    git git-lfs \
-    vim \
-    tmux screen \
-    htop btop \
-    tree ncdu \
-    unzip zip 7zip unrar xz-utils \
-    rsync \
-    jq \
-    ripgrep fd-find \
-    fzf \
-    bat \
-    eza \
-    lsof \
-    strace \
-    file \
-    dos2unix \
-    psmisc time \
-    net-tools \
-    iproute2 \
-    bind9-dnsutils \
-    traceroute iputils-tracepath \
-    openssh-server
+  local packages=()
+  mapfile -t packages < <(common_cli_apt_packages)
+
+  apt_install "${packages[@]}"
   append_shell_basics
 }
 
 install_compiler_debug() {
   section "compiler/debug/LSP toolchain"
-  apt_install \
-    cmake ninja-build meson pkg-config \
-    gdb valgrind \
-    clang lldb llvm clangd \
-    clang-format clang-tidy \
-    ltrace \
-    bear \
-    ccache \
-    linux-tools-common \
-    linux-tools-generic \
-    "linux-tools-$(uname -r)" \
-    libssl-dev \
-    zlib1g-dev \
-    libbz2-dev \
-    libreadline-dev \
-    libsqlite3-dev \
-    liblzma-dev \
-    libffi-dev \
-    libncurses-dev \
-    libyaml-dev \
-    libpcre2-dev \
-    libgdbm-dev \
-    uuid-dev \
-    libzstd-dev
+  local packages=()
+  mapfile -t packages < <(compiler_debug_apt_packages)
+
+  apt_install "${packages[@]}"
 }
 
 install_kernel_fs_tools() {
   section "kernel/filesystem/benchmark tools"
-  apt_install \
-    flex bison \
-    libssl-dev \
-    libelf-dev \
-    libncurses-dev \
-    dwarves \
-    pahole \
-    bc \
-    cpio \
-    kmod \
-    initramfs-tools \
-    "linux-headers-$(uname -r)" \
-    fio sysstat perf-tools-unstable blktrace trace-cmd \
-    bpftrace bpfcc-tools stress-ng numactl \
-    xfsprogs btrfs-progs zfsutils-linux \
-    fuse3 libfuse3-dev
+  local packages=()
+  mapfile -t packages < <(kernel_fs_apt_packages)
+
+  apt_install "${packages[@]}"
 }
 
 install_admin_recovery_tools() {
@@ -3755,13 +3826,10 @@ install_tldr_client() {
 
 install_quality_of_life_cli() {
   section "quality-of-life CLI extras"
-  apt_install \
-    man-db manpages manpages-dev \
-    shellcheck shfmt direnv zoxide \
-    moreutils parallel hyperfine \
-    zstd lz4 pigz pbzip2 rename \
-    netcat-openbsd socat tcpdump nmap mtr-tiny whois iperf3 wireguard-tools \
-    universal-ctags cscope neovim git-delta plocate fastfetch
+  local packages=()
+  mapfile -t packages < <(quality_cli_apt_packages)
+
+  apt_install "${packages[@]}"
 
   append_shell_basics
 
@@ -4605,6 +4673,11 @@ configure_gnome_remote_desktop() {
     warn "grdctl command not found after installing gnome-remote-desktop; cannot configure GRD automatically."
     return
   fi
+  if ! grd_system_mode_supported; then
+    warn "This gnome-remote-desktop/grdctl does not support --system Remote Login. Ubuntu 22.04 only provides user-session desktop sharing here; skipping system GRD configuration."
+    add_note "System GNOME Remote Desktop Remote Login was skipped because grdctl --system is unavailable on this Ubuntu release. Use Ubuntu 24.04 or 26.04 for this scripted GRD Remote Login flow."
+    return
+  fi
 
   # Some minimal/headless installs need the system user and tmpfiles to be
   # materialized before --system mode works reliably.
@@ -4684,6 +4757,11 @@ configure_gnome_remote_desktop() {
 
 gnome_remote_desktop_flow() {
   section "GNOME desktop / GRD check"
+
+  if ! ubuntu_release_at_least 24.04; then
+    log "Skipping GRD Remote Login: Ubuntu 22.04 gnome-remote-desktop does not provide grdctl --system."
+    return
+  fi
 
   if grd_ready; then
     log "GNOME Remote Desktop RDP already appears enabled and listening; skipping GRD configuration."
@@ -5460,15 +5538,8 @@ EOF_STEPS
 }
 
 main() {
-  if [[ -r /etc/os-release ]]; then
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    if [[ "${ID:-}" != "ubuntu" && "${ID_LIKE:-}" != *ubuntu* && "${ID_LIKE:-}" != *debian* ]]; then
-      warn "This script is intended for Ubuntu/Ubuntu-like systems. Detected: ${PRETTY_NAME:-unknown}."
-    fi
-  fi
-
   log "Ubuntu developer bootstrap"
+  log "Ubuntu release: $(ubuntu_pretty_name)"
   log "Target user: ${TARGET_USER}"
   log "Home: ${TARGET_HOME}"
 
@@ -5511,10 +5582,10 @@ main() {
     disable_grub_splash
   fi
 
+  local foundation_packages=()
+  mapfile -t foundation_packages < <(foundation_apt_packages)
   run_required_apt_step_if_needed "foundation packages" install_foundation \
-    ca-certificates curl wget gnupg gpg lsb-release apt-transport-https \
-    software-properties-common nano openssh-client openssh-server git \
-    bash-completion command-not-found openssl bzip2 less ncurses-term
+    "${foundation_packages[@]}"
 
   maybe_enable_ubuntu_repos
 
@@ -5535,19 +5606,15 @@ main() {
     install_tailscale
   fi
 
+  local common_cli_packages=()
+  mapfile -t common_cli_packages < <(common_cli_apt_packages)
   run_apt_step_if_needed "common CLI/dev utilities" "Install common CLI/dev utilities? Provides git, build-essential, tmux/fzf, search, archive, and network tools." "Y" install_common_cli \
-    build-essential git git-lfs vim tmux screen htop btop tree ncdu \
-    unzip zip 7zip unrar xz-utils rsync jq ripgrep fd-find \
-    fzf bat eza lsof strace file dos2unix psmisc time net-tools \
-    iproute2 bind9-dnsutils traceroute iputils-tracepath openssh-server
+    "${common_cli_packages[@]}"
 
+  local compiler_debug_packages=()
+  mapfile -t compiler_debug_packages < <(compiler_debug_apt_packages)
   run_apt_step_if_needed "compiler/debug/LSP toolchain" "Install compiler/debug/LSP toolchain? Core dependency for native builds, debugging, and many editor integrations." "Y" install_compiler_debug \
-    cmake ninja-build meson pkg-config gdb valgrind clang lldb llvm clangd \
-    clang-format clang-tidy ltrace bear ccache \
-    linux-tools-common linux-tools-generic "linux-tools-$(uname -r)" \
-    libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev \
-    liblzma-dev libffi-dev libncurses-dev libyaml-dev libpcre2-dev \
-    libgdbm-dev uuid-dev libzstd-dev
+    "${compiler_debug_packages[@]}"
 
   if python_pipx_tools_ready && apt_step_no_install_needed "Python stack" \
       python3 python3-full python3-pip python3-venv python3-dev \
@@ -5581,11 +5648,10 @@ main() {
     fi
   fi
 
+  local quality_cli_packages=()
+  mapfile -t quality_cli_packages < <(quality_cli_apt_packages)
   if quality_cli_extras_ready && apt_step_no_install_needed "quality-of-life CLI extras" \
-      man-db manpages manpages-dev shellcheck shfmt direnv zoxide moreutils \
-      parallel hyperfine zstd lz4 pigz pbzip2 rename netcat-openbsd socat \
-      tcpdump nmap mtr-tiny whois iperf3 wireguard-tools universal-ctags cscope \
-      neovim git-delta plocate fastfetch; then
+      "${quality_cli_packages[@]}"; then
     log "Quality-of-life CLI extras and TLDR already appear ready; skipping quality-cli step."
   elif ask_step_yn "quality-of-life CLI extras" "Install quality-of-life CLI extras? Includes TLDR via pipx if the Python/pipx stack is ready." "N"; then
     install_quality_of_life_cli
@@ -5700,11 +5766,10 @@ main() {
     autoconf automake libtool gettext m4 patch patchutils \
     dpkg-dev debhelper devscripts fakeroot lintian equivs
 
+  local kernel_fs_packages=()
+  mapfile -t kernel_fs_packages < <(kernel_fs_apt_packages)
   run_apt_step_if_needed "kernel/filesystem/benchmark tools" "Install kernel/filesystem/benchmark extras? Depends on compiler/debug basics for many workflows." "N" install_kernel_fs_tools \
-    flex bison libssl-dev libelf-dev libncurses-dev dwarves pahole bc cpio \
-    kmod initramfs-tools "linux-headers-$(uname -r)" fio sysstat \
-    perf-tools-unstable blktrace trace-cmd bpftrace bpfcc-tools stress-ng \
-    numactl xfsprogs btrfs-progs zfsutils-linux fuse3 libfuse3-dev
+    "${kernel_fs_packages[@]}"
 
   run_apt_step_if_needed "disk/admin/recovery tools" "Install disk/admin/recovery tools?" "N" install_admin_recovery_tools \
     parted gdisk fdisk dosfstools ntfs-3g exfatprogs lvm2 mdadm \

@@ -1,6 +1,6 @@
 # Ubuntu 开发机初始化脚本
 
-`ubuntu_dev_bootstrap.sh` 用于把一台 Ubuntu 机器初始化成通用开发机。它可以安装和配置常用 CLI 工具、编译器、Python/pipx、Node.js/nvm、Oh My Zsh、VS Code、GitHub CLI、Codex CLI、Claude Code、Docker、NVIDIA GPU/AI compute 支持、Tailscale、可选语言运行时、可选桌面/RDP、TeX Live 以及其他开发工具。脚本应以普通用户运行；需要系统权限的地方会自行调用 `sudo`。
+`ubuntu_dev_bootstrap.sh` 用于把一台 Ubuntu 机器初始化成通用开发机。它只支持 Ubuntu 22.04、24.04 和 26.04，其他版本会直接拒绝运行。它可以安装和配置常用 CLI 工具、编译器、Python/pipx、Node.js/nvm、Oh My Zsh、VS Code、GitHub CLI、Codex CLI、Claude Code、Docker、NVIDIA GPU/AI compute 支持、Tailscale、可选语言运行时、可选桌面/RDP、TeX Live 以及其他开发工具。脚本应以普通用户运行；需要系统权限的地方会自行调用 `sudo`。
 
 ## 快速开始
 
@@ -48,7 +48,7 @@ bash ubuntu_dev_bootstrap.sh --list-steps
 
 ## 运行要求
 
-目标系统应为 Ubuntu 或 Ubuntu-like Debian。脚本需要：
+目标系统必须是 Ubuntu 22.04、24.04 或 26.04。其他 Ubuntu 版本和 Ubuntu-like 发行版会被拒绝。脚本需要：
 
 - `bash`
 - `sudo`
@@ -281,7 +281,7 @@ Remote bootstrap arguments
 
 ### Common CLI/dev utilities
 
-包括 `build-essential`、`git`、`git-lfs`、`vim`、`tmux`、`screen`、`htop`、`btop`、`tree`、`ncdu`、`zip`、`unzip`、`7zip`、`rsync`、`jq`、`ripgrep`、`fd-find`、`fzf`、`bat`、`eza`、`lsof`、`strace`、`bind9-dnsutils`、`traceroute` 以及 SSH client/server 工具。
+包括 `build-essential`、`git`、`git-lfs`、`vim`、`tmux`、`screen`、`htop`、`btop`、`tree`、`ncdu`、`zip`、`unzip`、`7zip`、`rsync`、`jq`、`ripgrep`、`fd-find`、`fzf`、`bat`、`lsof`、`strace`、`bind9-dnsutils`、`traceroute` 以及 SSH client/server 工具。Ubuntu 24.04/26.04 使用 `eza`；Ubuntu 22.04 使用标准仓库里的 `exa` fallback。
 
 ### Compiler/debug/LSP toolchain
 
@@ -297,7 +297,7 @@ TLDR 等基于 pipx 的工具依赖 Python/pipx。缺少 pipx 时，TLDR 会自�
 
 这个可选组会安装额外 CLI 工具，然后在 pipx 可用时通过 pipx 安装 TLDR。缺少 pipx 时，只跳过 TLDR，其余工具继续处理。
 
-这个组包括 `man-db`、`manpages`、`shellcheck`、`shfmt`、`direnv`、`zoxide`、`moreutils`、`parallel`、`hyperfine`、压缩工具、`tcpdump`、`nmap`、`mtr-tiny`、`whois`、`iperf3`、`wireguard-tools`、`universal-ctags`、`cscope`、`neovim`、`git-delta`、`plocate` 和 `fastfetch` 等。
+这个组包括 `man-db`、`manpages`、`shellcheck`、`shfmt`、`direnv`、`zoxide`、`moreutils`、`parallel`、`hyperfine`、压缩工具、`tcpdump`、`nmap`、`mtr-tiny`、`whois`、`iperf3`、`wireguard-tools`、`universal-ctags`、`cscope`、`neovim` 和 `plocate` 等。Ubuntu 24.04/26.04 还会包含 `git-delta`；Ubuntu 22.04/24.04 使用 `neofetch`，Ubuntu 26.04 使用 `fastfetch`。
 
 TLDR 安装命令：
 
@@ -411,7 +411,7 @@ sudo tailscale up
 
 ## GNOME Remote Desktop / GRD
 
-GRD 步骤配置系统级 GNOME Remote Desktop Remote Login，也就是用于 GDM 登录界面的 `grdctl --system` 模式。
+GRD 步骤配置系统级 GNOME Remote Desktop Remote Login，也就是用于 GDM 登录界面的 `grdctl --system` 模式。该模式只在 Ubuntu 24.04/26.04 可用；Ubuntu 22.04 仓库里的 `grdctl` 只支持用户会话 Desktop Sharing，因此脚本会跳过 GRD Remote Login 配置。
 
 启用 GRD 时，脚本会：
 

@@ -1,6 +1,6 @@
 # Ubuntu Developer Bootstrap
 
-`ubuntu_dev_bootstrap.sh` is an interactive Ubuntu workstation/bootstrap script for setting up a general-purpose development machine. It can prepare package sources and terminal proxy settings, install core developer tools, configure shell/editor defaults, set up language runtimes, configure Tailscale and hostname, install optional desktop/RDP support, install Docker/virtualization/cloud/AI coding tools, configure NVIDIA GPU/AI compute support, and rerun individual steps later for maintenance or gap-filling.
+`ubuntu_dev_bootstrap.sh` is an interactive Ubuntu workstation/bootstrap script for setting up a general-purpose development machine. It supports Ubuntu 22.04, 24.04, and 26.04 only, and refuses to run on other releases. It can prepare package sources and terminal proxy settings, install core developer tools, configure shell/editor defaults, set up language runtimes, configure Tailscale and hostname, install optional desktop/RDP support, install Docker/virtualization/cloud/AI coding tools, configure NVIDIA GPU/AI compute support, and rerun individual steps later for maintenance or gap-filling.
 
 The script is intended to be run as a normal user. It asks for sudo only when needed and writes user-level configuration under the target user's home directory.
 
@@ -50,7 +50,7 @@ ssh -tt user@host 'bash /tmp/ubuntu_dev_bootstrap.sh'
 
 ## Requirements
 
-The script targets Ubuntu or Ubuntu-like systems with `apt`. Full install runs and interactive steps require a TTY for sudo, prompts, OAuth/device-code flows, Docker login, GRD credentials, and SSH remote runs. `--status` can run without a TTY; apt metadata refresh and privileged checks are best-effort when passwordless sudo is unavailable. For remote interactive use, prefer `ssh -tt`.
+The target system must be Ubuntu 22.04, 24.04, or 26.04 with `apt`. Other Ubuntu releases and Ubuntu-like distributions are rejected. Full install runs and interactive steps require a TTY for sudo, prompts, OAuth/device-code flows, Docker login, GRD credentials, and SSH remote runs. `--status` can run without a TTY; apt metadata refresh and privileged checks are best-effort when passwordless sudo is unavailable. For remote interactive use, prefer `ssh -tt`.
 
 Do not run the script with `sudo bash`. Run it as the target user:
 
@@ -347,7 +347,7 @@ zsh-syntax-highlighting
 
 ## Quality-of-life CLI extras
 
-This optional group installs additional command-line tools such as shell formatters, `direnv`, `zoxide`, compression utilities, network utilities, `nmap`, `neovim`, `git-delta`, `plocate`, `fastfetch`, and similar helpers.
+This optional group installs additional command-line tools such as shell formatters, `direnv`, `zoxide`, compression utilities, network utilities, `nmap`, `neovim`, `plocate`, and similar helpers. Ubuntu 24.04/26.04 also include `git-delta`; Ubuntu 22.04/24.04 include `neofetch`, while Ubuntu 26.04 includes `fastfetch`. Ubuntu 22.04 uses `exa` instead of `eza` in the common CLI group because `eza` is not in the standard 22.04 apt archive.
 
 It also runs the TLDR pipx install helper. If TLDR cannot be installed, the rest of the extras are still processed.
 
@@ -457,6 +457,8 @@ local and Tailscale IP address display
 ```
 
 GRD Remote Login uses a gateway username/password first, then shows the GNOME login screen. The script uses `grdctl`'s interactive credential prompt so the password is not passed through process arguments.
+
+System Remote Login requires `grdctl --system`, which is available on Ubuntu 24.04 and 26.04. On Ubuntu 22.04, the GRD step is skipped because the packaged `grdctl` only supports user-session desktop sharing.
 
 Correct status commands for system Remote Login:
 
