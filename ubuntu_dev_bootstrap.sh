@@ -618,6 +618,14 @@ run_with_tty() {
   fi
 }
 
+prepare_prompt_line() {
+  [[ "${HAVE_TTY:-0}" -eq 1 ]] || return 0
+  # Browser terminals and tmux can leave the cursor mid-line after apt hooks.
+  # Give tee a tiny chance to flush, then restart the prompt on a clean line.
+  sleep 0.02
+  printf '\r\033[K' >&4
+}
+
 start_sudo_keepalive() {
   # Keep sudo credentials fresh during long installs without prompting again.
   while true; do
@@ -666,6 +674,7 @@ ask_yn() {
   esac
 
   while true; do
+    prepare_prompt_line
     printf '%s %s ' "$prompt" "$suffix" >&4
     if ! IFS= read -r -u 3 answer; then
       die "No input received for prompt: $prompt"
@@ -1026,6 +1035,32 @@ gnome_desktop_present() {
   pkg_installed ubuntu-desktop-minimal || \
   pkg_installed gnome-shell || \
   cmd_exists gnome-shell
+}
+
+desktop_environment_present() {
+  gnome_desktop_present || \
+  pkg_installed kde-plasma-desktop || \
+  pkg_installed plasma-desktop || \
+  pkg_installed kubuntu-desktop || \
+  pkg_installed xubuntu-desktop || \
+  pkg_installed lubuntu-desktop || \
+  pkg_installed lxde || \
+  pkg_installed lxde-core || \
+  pkg_installed ubuntu-mate-desktop || \
+  pkg_installed ubuntu-budgie-desktop || \
+  pkg_installed ubuntu-unity-desktop || \
+  pkg_installed budgie-desktop || \
+  cmd_exists plasmashell || \
+  cmd_exists startplasma-x11 || \
+  cmd_exists startplasma-wayland || \
+  cmd_exists xfce4-session || \
+  cmd_exists startlxde || \
+  cmd_exists lxsession || \
+  cmd_exists lxqt-session || \
+  cmd_exists mate-session || \
+  cmd_exists cinnamon-session || \
+  cmd_exists budgie-desktop || \
+  cmd_exists unity-session
 }
 
 grd_installed() {
@@ -1790,6 +1825,11 @@ report_status_overview() {
   fi
 
 
+  if desktop_environment_present; then
+    log "Desktop environment packages/commands detected."
+  else
+    warn "Desktop environment not detected."
+  fi
 
   if gnome_desktop_present; then
     log "GNOME desktop environment detected."
@@ -2148,12 +2188,18 @@ status_check_step_readiness() {
 
   if cmd_exists google-chrome || pkg_installed google-chrome-stable; then
     log "chrome: ready; Google Chrome is installed."
+  elif ! desktop_environment_present; then
+    log "chrome: no desktop environment detected; full install flow would skip the Chrome prompt."
   else
     log "chrome: not installed; optional full install flow prompt defaults to No."
   fi
 
   if grd_ready; then
     log "grd: ready; GNOME Remote Desktop RDP is enabled and listening."
+  elif desktop_environment_present; then
+    log "grd: desktop environment detected; full install flow would skip GNOME desktop/GRD prompts."
+  elif ! ubuntu_release_at_least 24.04; then
+    log "grd: Ubuntu 22.04 does not support scripted system GRD Remote Login; full install flow may only offer GNOME desktop installation if no desktop is present."
   else
     warn "grd: not fully ready; full install flow would offer GRD configuration when prerequisites are present."
   fi
@@ -2407,7 +2453,17 @@ apt_get() {
   local attempt=1
   local max_attempts=3
   while true; do
-    if sudo_with_proxy DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Lock::Timeout=300 "$@"; then
+    if sudo_with_proxy \
+      DEBIAN_FRONTEND=noninteractive \
+      APT_LISTCHANGES_FRONTEND=none \
+      NEEDRESTART_SUSPEND=1 \
+      TERM=dumb \
+      COLUMNS=120 \
+      apt-get \
+        -o Dpkg::Lock::Timeout=300 \
+        -o Dpkg::Use-Pty=0 \
+        -o APT::Color=0 \
+        "$@"; then
       return 0
     fi
     if (( attempt >= max_attempts )); then
@@ -4758,13 +4814,30 @@ configure_gnome_remote_desktop() {
 gnome_remote_desktop_flow() {
   section "GNOME desktop / GRD check"
 
-  if ! ubuntu_release_at_least 24.04; then
-    log "Skipping GRD Remote Login: Ubuntu 22.04 gnome-remote-desktop does not provide grdctl --system."
+  if grd_ready; then
+    log "GNOME Remote Desktop RDP already appears enabled and listening; skipping GRD configuration."
     return
   fi
 
-  if grd_ready; then
-    log "GNOME Remote Desktop RDP already appears enabled and listening; skipping GRD configuration."
+  if [[ "${RUN_STEP:-}" != "grd" ]] && desktop_environment_present; then
+    log "Desktop environment already detected; skipping GNOME desktop and GRD prompts."
+    return
+  fi
+
+  if ! ubuntu_release_at_least 24.04; then
+    log "Skipping GRD Remote Login: Ubuntu 22.04 gnome-remote-desktop does not provide grdctl --system."
+    if gnome_desktop_present; then
+      log "GNOME desktop environment detected; skipping GNOME desktop install prompt."
+      return
+    fi
+    if desktop_environment_present; then
+      log "Non-GNOME desktop environment detected; skipping GNOME desktop install prompt."
+      return
+    fi
+    warn "GNOME desktop environment was not detected."
+    if ask_step_yn "GNOME desktop environment" "Install GNOME desktop environment now? GRD Remote Login is not available on Ubuntu 22.04." "N"; then
+      install_gnome_desktop_environment
+    fi
     return
   fi
 
@@ -4776,6 +4849,11 @@ gnome_remote_desktop_flow() {
     if ask_step_yn "GNOME Remote Desktop / RDP Remote Login" "Configure/enable GNOME Remote Desktop Remote Login (RDP)?" "N"; then
       configure_gnome_remote_desktop
     fi
+    return
+  fi
+
+  if desktop_environment_present; then
+    log "A non-GNOME desktop environment is already detected; skipping GNOME desktop and GRD prompts."
     return
   fi
 
@@ -5798,7 +5876,14 @@ main() {
 
   gnome_remote_desktop_flow
 
-  if cmd_exists google-chrome || pkg_installed google-chrome-stable; then
+  if ! desktop_environment_present; then
+    section "Google Chrome"
+    if cmd_exists google-chrome || pkg_installed google-chrome-stable; then
+      log "Google Chrome is installed, but no desktop environment was detected; skipping Chrome maintenance prompt."
+    else
+      log "No desktop environment detected; skipping Chrome install prompt."
+    fi
+  elif cmd_exists google-chrome || pkg_installed google-chrome-stable; then
     section "Google Chrome"
     log "Google Chrome is already installed; skipping Chrome install step."
     maybe_prompt_apt_upgrade "Google Chrome" google-chrome-stable

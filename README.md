@@ -208,9 +208,10 @@ Top-level prompt defaults:
 | Install document/media helper tools | No |
 | Install TeX Live / LaTeX stack | No |
 | Install desktop utilities and fonts | No |
+| Install GNOME desktop environment when no desktop is present | No |
 | Configure GNOME Remote Desktop / RDP | No |
 | Allow GRD RDP TCP/3389 in UFW | Yes |
-| Install Google Chrome | No |
+| Install Google Chrome when a desktop environment is detected | No |
 | Delete this run's log file after success | No |
 
 Nested prompts may appear only when a parent component is selected or already installed.
@@ -371,7 +372,7 @@ Several single steps install focused apt package groups:
 | `server-security` | UFW, fail2ban, unattended upgrades, chrony, nftables/iptables, OpenVPN |
 | `document-media` | PDF, image, media, WebP, terminal browser, terminal image preview helpers, plus `ubuntu-restricted-addons` and `ubuntu-restricted-extras` when universe/multiverse are enabled |
 | `desktop` | GNOME desktop utilities, remote desktop package, clipboard tools, and fonts |
-| `chrome` | Google Chrome stable `.deb` on amd64 |
+| `chrome` | Google Chrome stable `.deb` on amd64; full flow prompts only when a desktop environment is detected |
 | `grub` | Removes only exact `quiet` and `splash` tokens from `GRUB_CMDLINE_LINUX_DEFAULT` and runs `update-grub` |
 
 For `document-media`, the restricted media packages come from multiverse and may include third-party font/license prompts. If universe/multiverse are not enabled, those restricted packages are skipped; the regular document/media helper packages still use the same installed/candidate checks as the rest of the apt groups.
@@ -458,7 +459,9 @@ local and Tailscale IP address display
 
 GRD Remote Login uses a gateway username/password first, then shows the GNOME login screen. The script uses `grdctl`'s interactive credential prompt so the password is not passed through process arguments.
 
-System Remote Login requires `grdctl --system`, which is available on Ubuntu 24.04 and 26.04. On Ubuntu 22.04, the GRD step is skipped because the packaged `grdctl` only supports user-session desktop sharing.
+System Remote Login requires `grdctl --system`, which is available on Ubuntu 24.04 and 26.04. On Ubuntu 22.04, the GRD configuration is skipped because the packaged `grdctl` only supports user-session desktop sharing; if no desktop environment is present, the full flow can still offer to install GNOME desktop with a default No prompt.
+
+If any desktop environment is already detected, such as GNOME, KDE, LXDE/LXQt, Xfce, MATE, Budgie, or Unity, the full flow skips GNOME desktop and GRD prompts.
 
 Correct status commands for system Remote Login:
 

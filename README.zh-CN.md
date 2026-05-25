@@ -267,8 +267,9 @@ Remote bootstrap arguments
 | Install document/media helper tools | No |
 | Install TeX Live / LaTeX stack | No |
 | Install desktop utilities and fonts | No |
+| Install GNOME desktop environment when no desktop is present | No |
 | Configure GNOME Remote Desktop | No |
-| Install Google Chrome | No |
+| Install Google Chrome when a desktop environment is detected | No |
 | Delete this run's log on success | No |
 
 大多数安装步骤都是幂等的。完整流程会在提示前先检查包组或工具是否已经就绪：已满足的步骤会打印原因并跳过安装路径；已安装但有更新 apt candidate 时，只提示是否升级，默认 No。terminal proxy、apt mirror 这类配置选择型步骤仍保持交互。缺少前置条件的步骤也会直接跳过并说明原因，例如没有 pipx 时跳过 TLDR、没有 npm 时跳过 Codex、没有 NVIDIA 硬件时跳过 `nvidia-driver`、没有 Docker 时跳过 `nvidia-container`。
@@ -411,7 +412,9 @@ sudo tailscale up
 
 ## GNOME Remote Desktop / GRD
 
-GRD 步骤配置系统级 GNOME Remote Desktop Remote Login，也就是用于 GDM 登录界面的 `grdctl --system` 模式。该模式只在 Ubuntu 24.04/26.04 可用；Ubuntu 22.04 仓库里的 `grdctl` 只支持用户会话 Desktop Sharing，因此脚本会跳过 GRD Remote Login 配置。
+GRD 步骤配置系统级 GNOME Remote Desktop Remote Login，也就是用于 GDM 登录界面的 `grdctl --system` 模式。该模式只在 Ubuntu 24.04/26.04 可用；Ubuntu 22.04 仓库里的 `grdctl` 只支持用户会话 Desktop Sharing，因此脚本会跳过 GRD Remote Login 配置；如果没有桌面环境，完整流程仍可提示是否安装 GNOME desktop，默认 No。
+
+如果已经检测到任何桌面环境，例如 GNOME、KDE、LXDE/LXQt、Xfce、MATE、Budgie 或 Unity，完整流程会跳过 GNOME desktop 和 GRD 提问。
 
 启用 GRD 时，脚本会：
 
